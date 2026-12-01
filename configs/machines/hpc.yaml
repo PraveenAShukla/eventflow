@@ -1,0 +1,5 @@
+# settings for the MBZUAI HPC (~/eventflow on the cluster)
+data:
+  dir: data/raw
+  cache_dir: data/cache
+output_dir: outputs

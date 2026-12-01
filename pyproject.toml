@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eventflow"
+version = "0.1.0"
+description = "Next-event prediction for the AI2210 EventFlow group project"
+readme = "README.md"
+requires-python = ">=3.10"
+# Exact versions are pinned in requirements.txt.
+dependencies = []
+
+[project.scripts]
+eventflow = "eventflow.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "NPY"]
+ignore = ["B905", "SIM108"]  # zip(strict=) everywhere and forced ternaries just add noise
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

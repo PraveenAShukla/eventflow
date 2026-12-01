@@ -1,0 +1,29 @@
+# Course data is distributed via LMS; do not commit it.
+data/raw/*
+!data/raw/.gitkeep
+
+# Run artefacts
+data/cache/
+outputs/
+logs/
+jobs/
+
+# Local cluster settings
+slurm/cluster.env
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store
+
+# report build files (the pdf is submitted on LMS, not in the repo)
+report/*.pdf
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out

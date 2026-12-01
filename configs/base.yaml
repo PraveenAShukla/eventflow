@@ -1,0 +1,49 @@
+# Shared settings. Experiment configs inherit from this file via `base: ../base.yaml`.
+
+data:
+  dir: data/raw
+  train_file: eventflow_train.csv
+  test_file: eventflow_test.csv
+  test_labels_file: eventflow_test_labels.csv
+  cache_dir: data/cache   # parquet copies of the CSVs for faster loading; null disables
+
+# Column roles. Set `categorical` / `numeric` to null to infer them from dtypes.
+schema:
+  sequence: sequence_id
+  order: event_index
+  time: timestamp
+  event: event_type
+  label: next_event
+  # severity and shift_code are small integer codes, so they are treated as categories.
+  categorical: [subsystem, severity, shift_code, operator_group, device_family, firmware_channel]
+  numeric:
+    - load_reading
+    - temperature_reading
+    - temp_probe_b
+    - vibration_reading
+    - vibration_probe_b
+    - pressure_reading
+    - power_draw
+    - coolant_flow
+    - control_signal
+    - ambient_index
+    - efficiency_estimate
+    - acoustic_level
+    - telemetry_ch_1
+    - telemetry_ch_2
+    - telemetry_ch_3
+    - telemetry_ch_4
+
+# Validation protocol (see README: "Validation protocol").
+cv:
+  n_folds: 5
+  fold_seed: 2026
+  val_cutoffs_per_sequence: 3
+  # The brief says test prefixes have 90-250 events; the released test file has 90-220
+  # (roughly uniform). Validation cutoffs follow the released file. Only test *inputs*
+  # (prefix lengths) informed this choice, never test labels.
+  min_prefix: 90
+  max_prefix: 220
+  manifest_path: data/splits/manifest.csv
+
+output_dir: outputs

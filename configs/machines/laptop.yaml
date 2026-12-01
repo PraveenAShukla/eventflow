@@ -1,0 +1,5 @@
+# settings for running on our own laptops
+data:
+  dir: data/raw
+  cache_dir: data/cache
+output_dir: outputs
