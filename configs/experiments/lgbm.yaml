@@ -1,0 +1,25 @@
+# LightGBM on the prefix features (src/eventflow/features.py) plus out-of-fold
+# Kneser-Ney n-gram probabilities.
+base: ../base.yaml
+name: lgbm
+model:
+  type: lgbm
+  params:
+    train_cutoffs_per_sequence: 20
+    train_min_prefix: 10
+    ngram_orders: [3, 5]
+    features:
+      groups: [history, counts, recency, timing, sensors, quality, context]
+      history_lags: 5
+      count_windows: [10, 50]
+      decay_halflives: [5, 25]
+      sensor_window: 10
+    num_boost_round: 5000
+    early_stopping_rounds: 100
+    params:
+      learning_rate: 0.05
+      num_leaves: 63
+      min_data_in_leaf: 200
+      feature_fraction: 0.8
+      bagging_fraction: 0.8
+      lambda_l2: 1.0

@@ -1,0 +1,7 @@
+# Ablation: LightGBM without the "recency" feature group; everything else as in lgbm.yaml.
+base: ../lgbm.yaml
+name: lgbm_no_recency
+model:
+  params:
+    features:
+      groups: [history, counts, timing, sensors, quality, context]

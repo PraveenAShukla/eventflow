@@ -1,0 +1,7 @@
+# Ablation: LightGBM without the "counts" feature group; everything else as in lgbm.yaml.
+base: ../lgbm.yaml
+name: lgbm_no_counts
+model:
+  params:
+    features:
+      groups: [history, recency, timing, sensors, quality, context]
