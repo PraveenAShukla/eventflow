@@ -1,0 +1,7 @@
+# Interpolated modified Kneser-Ney n-gram over event types.
+base: ../base.yaml
+name: ngram_kn5
+model:
+  type: ngram
+  params:
+    order: 5
