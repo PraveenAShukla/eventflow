@@ -1,0 +1,9 @@
+# The course's "template logistic regression" baseline (~1.75 on test):
+# multinomial LR on the last observed event record and its measurements.
+base: ../base.yaml
+name: logreg
+model:
+  type: logreg
+  params:
+    C: 1.0
+    train_cutoffs_per_sequence: 20
