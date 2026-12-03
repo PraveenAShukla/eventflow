@@ -1,0 +1,7 @@
+# The course's "previous-event transition table" baseline (~1.81 on test).
+base: ../base.yaml
+name: transition
+model:
+  type: transition
+  params:
+    alpha: 1.0
