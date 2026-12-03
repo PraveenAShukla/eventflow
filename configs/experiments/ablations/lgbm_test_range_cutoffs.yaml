@@ -1,0 +1,7 @@
+# Ablation: train only on cutoffs in the test range (90-220) instead of 10 onwards.
+base: ../lgbm.yaml
+name: lgbm_test_range_cutoffs
+model:
+  params:
+    train_min_prefix: 90
+    train_max_prefix: 220
