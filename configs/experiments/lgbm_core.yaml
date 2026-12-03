@@ -1,0 +1,9 @@
+# LightGBM on the three feature groups whose removal hurt in the one-factor ablations
+# (counts, recency, sensors); the other groups and the n-gram features each slightly hurt.
+base: lgbm.yaml
+name: lgbm_core
+model:
+  params:
+    ngram_orders: []
+    features:
+      groups: [counts, recency, sensors]

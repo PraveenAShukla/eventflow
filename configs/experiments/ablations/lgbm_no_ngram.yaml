@@ -1,0 +1,6 @@
+# Ablation: LightGBM without the out-of-fold n-gram probability features.
+base: ../lgbm.yaml
+name: lgbm_no_ngram
+model:
+  params:
+    ngram_orders: []
