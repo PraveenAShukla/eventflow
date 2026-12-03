@@ -1,0 +1,17 @@
+# LightGBM core features with the hyperparameters found by configs/tuning/lgbm.yaml (Optuna
+# TPE, 40 trials, folds 0-1; best trial 1.4880 vs 1.5059 for lgbm_core.yaml on the same folds).
+base: lgbm_core.yaml
+name: lgbm_tuned
+model:
+  params:
+    train_cutoffs_per_sequence: 40
+    train_min_prefix: 50
+    params:
+      learning_rate: 0.0229
+      num_leaves: 33
+      min_data_in_leaf: 183
+      feature_fraction: 0.581
+      bagging_fraction: 0.881
+      lambda_l1: 0.00205
+      lambda_l2: 4.34
+      min_sum_hessian_in_leaf: 0.231

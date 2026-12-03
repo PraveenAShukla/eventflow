@@ -1,0 +1,18 @@
+# Optuna search for LightGBM on the core feature groups (eventflow tune).
+# the winner is then cross-validated on all five folds as configs/experiments/lgbm_tuned.yaml.
+base: ../experiments/lgbm_core.yaml
+name: tune_lgbm_core
+tuning:
+  folds: [0, 1]
+  trials: 40
+  space:
+    model.params.params.learning_rate: {type: float, low: 0.02, high: 0.1, log: true}
+    model.params.params.num_leaves: {type: int, low: 15, high: 255, log: true}
+    model.params.params.min_data_in_leaf: {type: int, low: 20, high: 1000, log: true}
+    model.params.params.feature_fraction: {type: float, low: 0.2, high: 1.0}
+    model.params.params.bagging_fraction: {type: float, low: 0.5, high: 1.0}
+    model.params.params.lambda_l1: {type: float, low: 0.001, high: 10.0, log: true}
+    model.params.params.lambda_l2: {type: float, low: 0.001, high: 30.0, log: true}
+    model.params.params.min_sum_hessian_in_leaf: {type: float, low: 0.001, high: 10.0, log: true}
+    model.params.train_cutoffs_per_sequence: {type: categorical, choices: [10, 20, 40]}
+    model.params.train_min_prefix: {type: categorical, choices: [10, 50, 90]}
