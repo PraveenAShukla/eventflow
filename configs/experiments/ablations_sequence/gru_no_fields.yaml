@@ -1,0 +1,5 @@
+# Ablation: gru without the 6 categorical fields (subsystem, severity, ...); otherwise as gru.yaml.
+base: ../gru.yaml
+name: gru_no_fields
+schema:
+  categorical: []

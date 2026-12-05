@@ -1,0 +1,8 @@
+# Ablation: gru that sees only the last 32 events, in training (random windows) and prediction.
+# Batch size keeps about 10k target events per optimiser step, as gru.yaml (64 x ~165).
+base: ../gru.yaml
+name: gru_context_32
+model:
+  params:
+    max_context: 32
+    batch_size: 256
