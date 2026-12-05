@@ -1,0 +1,6 @@
+# Ablation: gru on event types and time gaps only (no categorical fields, no sensors).
+base: ../gru.yaml
+name: gru_events_only
+schema:
+  categorical: []
+  numeric: []

@@ -1,0 +1,17 @@
+# GRU with the hyperparameters found by configs/tuning/gru.yaml (Optuna TPE, 60 trials,
+# folds 0-1; best trial 1.4347 vs 1.4433 for gru.yaml on the same folds).
+base: gru.yaml
+name: gru_tuned
+model:
+  params:
+    backbone_params:
+      hidden_size: 256
+      num_layers: 3
+      dropout: 0.28
+    event_dim: 64
+    d_model: 64
+    dropout: 0.37
+    epochs: 40
+    batch_size: 32
+    learning_rate: 0.00076
+    weight_decay: 0.023

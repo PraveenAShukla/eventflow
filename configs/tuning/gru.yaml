@@ -1,0 +1,17 @@
+# Optuna search for the GRU sequence model (eventflow tune), scored on folds 0-1. GPU.
+base: ../experiments/gru.yaml
+name: tune_gru
+tuning:
+  folds: [0, 1]
+  trials: 60
+  space:
+    model.params.backbone_params.hidden_size: {type: categorical, choices: [128, 256, 384, 512]}
+    model.params.backbone_params.num_layers: {type: int, low: 1, high: 3}
+    model.params.backbone_params.dropout: {type: float, low: 0.0, high: 0.4}
+    model.params.d_model: {type: categorical, choices: [64, 128, 256]}
+    model.params.event_dim: {type: categorical, choices: [16, 32, 64]}
+    model.params.dropout: {type: float, low: 0.0, high: 0.4}
+    model.params.learning_rate: {type: float, low: 0.0003, high: 0.005, log: true}
+    model.params.weight_decay: {type: float, low: 0.0001, high: 0.1, log: true}
+    model.params.epochs: {type: categorical, choices: [12, 20, 30, 40]}
+    model.params.batch_size: {type: categorical, choices: [32, 64, 128]}

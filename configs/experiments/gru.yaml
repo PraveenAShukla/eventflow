@@ -1,0 +1,21 @@
+# GRU over raw event sequences: embeddings of event type and categorical fields, scaled
+# sensor readings with missing flags, and log time gaps. Loss at every position.
+base: ../base.yaml
+name: gru
+model:
+  type: sequence
+  params:
+    backbone: gru
+    backbone_params:
+      hidden_size: 256
+      num_layers: 2
+      dropout: 0.2
+    event_dim: 32
+    field_dim: 8
+    d_model: 128
+    dropout: 0.2
+    epochs: 40
+    batch_size: 64
+    learning_rate: 0.002
+    weight_decay: 0.01
+    patience: 6

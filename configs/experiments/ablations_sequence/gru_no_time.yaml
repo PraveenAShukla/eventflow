@@ -1,0 +1,6 @@
+# Ablation: gru with every time gap set to 0, so it sees event order but not timing.
+base: ../gru.yaml
+name: gru_no_time
+model:
+  params:
+    time_input: false
