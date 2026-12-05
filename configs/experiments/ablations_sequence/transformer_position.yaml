@@ -1,0 +1,6 @@
+# Ablation: transformer with log position and elapsed-time inputs; otherwise as transformer.yaml.
+base: ../transformer.yaml
+name: transformer_position
+model:
+  params:
+    position_input: true

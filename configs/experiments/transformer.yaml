@@ -1,0 +1,21 @@
+# Causal sequence model with the transformer backbone; same per-event inputs as gru.yaml.
+base: ../base.yaml
+name: transformer
+model:
+  type: sequence
+  params:
+    backbone: transformer
+    backbone_params:
+      num_layers: 4
+      num_heads: 4
+      ff_mult: 4
+      dropout: 0.1
+    event_dim: 32
+    field_dim: 8
+    d_model: 192
+    dropout: 0.1
+    epochs: 40
+    batch_size: 64
+    learning_rate: 0.001
+    weight_decay: 0.01
+    patience: 6
