@@ -1,0 +1,6 @@
+# Ablation: transformer with an exponential moving average of weights (decay 0.999).
+base: ../transformer.yaml
+name: transformer_ema
+model:
+  params:
+    ema_decay: 0.999

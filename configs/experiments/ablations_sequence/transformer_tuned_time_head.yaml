@@ -1,0 +1,8 @@
+# Ablation: transformer_tuned with an auxiliary loss on the time to the next event (mixture of
+# 8 Gaussians on log1p gap, weight 0.5); the next-event head and inputs are unchanged.
+base: ../transformer_tuned.yaml
+name: transformer_tuned_time_head
+model:
+  params:
+    time_components: 8
+    time_loss_weight: 0.5

@@ -1,0 +1,19 @@
+# Transformer with the hyperparameters found by configs/tuning/transformer.yaml (Optuna TPE,
+# 50 trials, folds 0-1; best trial 1.4223 vs about 1.436 for transformer.yaml on the same folds).
+# All six best trials used 6 layers, batch size 32 and no position inputs.
+base: transformer.yaml
+name: transformer_tuned
+model:
+  params:
+    backbone_params:
+      num_layers: 6
+      num_heads: 8
+      ff_mult: 4
+      dropout: 0.22
+    d_model: 192
+    event_dim: 32
+    dropout: 0.09
+    learning_rate: 0.00089
+    weight_decay: 0.0196
+    epochs: 20
+    batch_size: 32
