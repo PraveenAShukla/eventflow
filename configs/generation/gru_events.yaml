@@ -1,0 +1,31 @@
+# Generative analysis (brief 4.4): a GRU on event types and time gaps only (sensors do not
+# exist for generated steps), with a mixture-of-Gaussians head for the next log gap.
+base: ../base.yaml
+name: generation_gru
+schema:
+  categorical: []
+  numeric: []
+model:
+  type: sequence
+  params:
+    backbone: gru
+    backbone_params:
+      hidden_size: 256
+      num_layers: 2
+      dropout: 0.2
+    event_dim: 32
+    d_model: 128
+    dropout: 0.2
+    epochs: 40
+    batch_size: 64
+    learning_rate: 0.002
+    weight_decay: 0.01
+    patience: 6
+    time_components: 8
+    time_loss_weight: 1.0
+generation:
+  holdout_fold: 0
+  prefix_length: 100
+  horizon: 50
+  n_prefixes: 200
+  samples_per_prefix: 20
