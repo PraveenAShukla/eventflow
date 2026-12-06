@@ -1,0 +1,7 @@
+# Log-linear blend of experiments' out-of-fold predictions (src/eventflow/ensemble.py).
+# Members are experiment names; all of each member's seeds are averaged first.
+base: ../base.yaml
+name: ensemble_main
+ensemble:
+  members: [logreg, ngram_kn5, lgbm]
+  class_bias: true
