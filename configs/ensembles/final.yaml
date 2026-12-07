@@ -1,0 +1,9 @@
+# Final submission, frozen before the test labels were read: log-linear blend of the tuned
+# LightGBM (3 seeds), tuned GRU (5 seeds) and tuned Transformer (10 seeds). Chosen by nested CV
+# (1.3952) over adding the untuned Transformer (1.3953), dropping LightGBM (1.3959) or using
+# every model (1.3955). Every member has oof.parquet and test_pred.parquet for the same seeds.
+base: ../base.yaml
+name: ensemble_final
+ensemble:
+  members: [lgbm_tuned, gru_tuned, transformer_tuned]
+  class_bias: true
