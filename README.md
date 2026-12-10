@@ -1,20 +1,51 @@
 # EventFlow: next-event prediction
 
-AI2210 group project. Given a system's event history (90–250 events with subsystem, severity,
-sensor readings and timestamps), predict a probability distribution over its next event
-(14 classes). The metric is multiclass log loss.
+AI2210 Deep Learning group project, Team Paradox.
+
+Each sequence in the EventFlow data is the event log of one simulated machine. Every event has a
+timestamp, one of 14 event types, six categorical fields and 16 sensor readings. Given the first
+90 to 220 events of a sequence, the task is to predict a probability distribution over the type
+of the next event. Predictions are scored by multiclass log loss (lower is better).
+
+Our final model is a log-linear blend of a tuned Transformer, a tuned GRU and tuned LightGBM.
+It scores **1.3952** in nested 5-fold cross-validation and **1.4230** on the test set.
+
+## Results
+
+| Model | CV log loss (5-fold, seed-averaged) | Test log loss |
+|---|---|---|
+| Transition table (course reference ~1.81) | 1.7645 | 1.8071 |
+| Logistic regression (course reference ~1.75) | 1.7208 | 1.7549 |
+| Kneser-Ney 5-gram | 1.6356 | 1.6812 |
+| LightGBM, tuned (3 seeds) | 1.4639 | 1.4818 |
+| GRU, tuned (5 seeds) | 1.4132 | 1.4484 |
+| Transformer, tuned (10 seeds) | 1.3966 | 1.4237 |
+| **Final: log-linear blend of the three tuned models** | **1.3952** (nested) | **1.4230** (95% CI 1.340–1.505) |
+
+Everything behind these numbers is in `results/`:
+
+| File | Contents |
+|---|---|
+| `models.csv` | every model's CV mean, seed spread, seed-averaged CV and test loss |
+| `experiments.csv` | the experiment log: one row per run and seed |
+| `summary.csv` | one row per experiment, averaged over seeds |
+| `ablations.csv` | one-factor ablations with paired-bootstrap confidence intervals |
+| `per_class.csv` | log loss per true event type for the main models |
+| `generation.csv` | diagnostics of the generated event sequences |
+| `eda/` | the data statistics used in the report |
+
+The report source is in `report/` (`main.tex`, tables and figures). `make report` rebuilds it.
 
 ## Setup
 
-Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
+You need Python 3.10 or newer and [uv](https://docs.astral.sh/uv/) (`pip install uv`).
 
 ```bash
-make setup                 # .venv with the pinned versions in requirements.txt
+make setup                 # creates .venv with the pinned versions in requirements.txt
 source .venv/bin/activate
-make test                  # unit and end-to-end tests on a small slice of the course data
 ```
 
-Download the course files from LMS into `data/raw/`:
+Put the three course files from LMS into `data/raw/`. They are not committed.
 
 ```
 data/raw/eventflow_train.csv
@@ -22,67 +53,111 @@ data/raw/eventflow_test.csv
 data/raw/eventflow_test_labels.csv
 ```
 
-Column roles (sequence id, order, timestamp, event, categorical fields, sensors) are set in the
-`schema` block of `configs/base.yaml`. A symlink to a dataset folder elsewhere works too:
-`ln -s /path/to/eventflow_train.csv data/raw/`.
+A symlink works too: `ln -s /path/to/eventflow_train.csv data/raw/`. The roles of the columns
+(sequence id, order, timestamp, event, categorical fields, sensors) are set in the `schema` block
+of `configs/base.yaml`.
 
-## Validation protocol
+Then check that everything works:
 
-- **Grouped folds.** 5 folds by `sequence_id`: no history appears in both training and
-  validation.
-- **Test-like cutoffs.** Each validation sequence contributes 3 cutoffs drawn from
-  90–220 events, mirroring the released test prefixes (the brief says 90–250, but the test
-  file's prefixes span 90–220; only their lengths, never the labels, informed this). The model sees events before the cutoff and
-  predicts the event at it. The 3 cutoffs share a weight of 1, so long sequences do not
-  dominate.
-- **Frozen manifest.** Folds and cutoffs are written once to `data/splits/manifest.csv` and
-  every experiment is scored on exactly those rows. Loading checks the manifest against the
-  data.
-- **No leakage.** `fit` gets a table that only holds the training-fold sequences, so every
-  learned statistic (vocabularies, n-gram counts, scalers, imputers) comes from those. The
-  runner checks on every fold that scrambling events after the cutoff never changes a
-  prediction.
-- **Test set used once.** `fit-test` never reads labels; `evaluate-test` is the only command
-  that does, and is reserved for the final report.
+```bash
+make test                  # unit and end-to-end tests on a small slice of the data
+make lint
+```
+
+## Reproducing the results
+
+```bash
+make splits        # writes data/splits/manifest.csv (already committed, so normally skip this)
+make reproduce     # baselines: transition table, logistic regression, 5-gram (CPU, minutes)
+make final         # CV and test refits of the three final models, the blend, its test score (GPU)
+make generation    # rollouts and diagnostics for the generative analysis (GPU)
+make report        # data statistics, error analysis, tables, figures and the report
+```
+
+Any other reported run is a single command. For example, the GRU without time gaps:
+
+```bash
+eventflow cv --config configs/experiments/ablations_sequence/gru_no_time.yaml --seed 0 1 2
+```
+
+Runs are deterministic given the config and the seed. LightGBM reproduces bit for bit, and the
+GPU models use deterministic kernels wherever PyTorch provides them.
+
+## How the evaluation works
+
+**Grouped folds.** The training data is split into 5 folds by `sequence_id`, so no machine's
+history appears in both training and validation.
+
+**Test-like cutoffs.** Each validation sequence contributes 3 cutoffs between event 90 and event
+220, the length range of the test prefixes. The model sees the events before the cutoff and
+predicts the event at it. The 3 cutoffs share a weight of 1, so long sequences do not count more
+than short ones.
+
+**One frozen manifest.** The folds and cutoffs are written once to `data/splits/manifest.csv`
+(19,500 rows), and every experiment is scored on exactly those rows. This makes the out-of-fold
+predictions of different models directly comparable, and lets the blend be fitted on them.
+
+**No leakage.** A model's `fit` receives a table that holds only the training-fold sequences, so
+every learned statistic (vocabularies, n-gram counts, scalers, imputers) comes from them. The
+prediction queries contain no target column. On every fold the runner also scrambles everything
+after the cutoff for 50 validation sequences, predicts again, and fails the fold if any
+probability changes.
+
+**Test set used once.** `fit-test` never reads the test labels. `evaluate-test` is the only
+command that does, and it was run once, for the final model.
 
 ## Running experiments
 
 ```bash
 eventflow cv --config configs/experiments/ngram_kn5.yaml --seed 0 1 2
 eventflow cv --config configs/experiments/ngram_kn5.yaml --set model.params.order=4
-eventflow cv --config configs/experiments/gru.yaml --machine hpc        # paths from configs/machines/
 eventflow compare outputs/ngram_kn5/seed_0 outputs/transition/seed_0   # paired bootstrap
-eventflow summarize                                                      # -> results/
+eventflow summarize                                                      # refreshes results/
 eventflow fit-test --config configs/experiments/ngram_kn5.yaml
-eventflow evaluate-test --config configs/experiments/ngram_kn5.yaml     # final only
+eventflow evaluate-test --config configs/experiments/ngram_kn5.yaml     # final model only
 ```
 
-How a run works (`src/eventflow/runner.py`):
+Configs are layered: `configs/base.yaml`, then `configs/machines/<laptop|hpc>.yaml` (chosen with
+`--machine` or `EVENTFLOW_MACHINE`), then the experiment file, then any `--set key=value`
+overrides. Later layers win.
 
-- Every fold is one item. After each fold its predictions are saved (`fold_<k>.parquet`) and
-  `status.json` says `success`, `skipped`, `infeasible` (e.g. no GPU) or `error` (traceback in
-  `fold_<k>_error.txt`). One broken fold does not stop the others.
-- Running the same command again only redoes folds that are not finished.
-- `run.json` keeps hashes of the data, config and code. If any of them changed, resuming is
-  refused; use a new experiment name or `--restart`.
-- On every fold the runner scrambles the future events of 50 validation sequences and checks
-  that the predictions do not move (leakage check).
+What happens during a run (`src/eventflow/runner.py`):
+
+- Each fold is trained and predicted on its own. Its predictions are saved straight away
+  (`fold_<k>.parquet`), and `status.json` records `success`, `skipped`, `infeasible` (for
+  example, no GPU) or `error` (with the traceback in `fold_<k>_error.txt`). One broken fold does
+  not stop the others.
+- Running the same command again only redoes the folds that are not finished.
+- `run.json` stores hashes of the data, the config and the code. If any of them changed,
+  resuming is refused; use a new experiment name or `--restart`.
 - `src/eventflow/evaluate.py` then reads the saved folds and writes `oof.parquet` and
-  `metrics.json`. It never imports a model, and it is the only code that reads test labels.
+  `metrics.json`. It never imports a model.
 
-Configs are layered: `configs/base.yaml` → `configs/machines/<laptop|hpc>.yaml` (`--machine` or
-`EVENTFLOW_MACHINE`) → the experiment YAML → `--set` overrides.
+## Models
 
-All reported experiments run on the MBZUAI HPC; see [docs/hpc.md](docs/hpc.md) (`slurm/push.sh`,
-`make jobs`, `slurm/submit.sh`, `slurm/pull.sh`).
+| Config | Model | Code |
+|---|---|---|
+| `transition` | First-order transition table (course reference) | `models/baselines.py` |
+| `logreg` | Logistic regression on the last event (course reference) | `models/logreg.py` |
+| `ngram_kn5` | Interpolated modified Kneser-Ney 5-gram | `models/ngram.py` |
+| `lgbm`, `lgbm_core`, `lgbm_tuned` | LightGBM on about 300 history features and out-of-fold n-gram probabilities | `models/lgbm.py`, `features.py` |
+| `gru`, `gru_tuned` | GRU over the raw event sequence (event types, fields, sensors, time gaps) | `models/gru.py`, `models/sequence_*.py` |
+| `transformer`, `transformer_tuned` | Causal pre-norm Transformer with rotary positions, same inputs | `models/transformer.py`, `models/sequence_*.py` |
+| `ensembles/final.yaml` | Log-linear blend of the three tuned models, scored with nested CV | `ensemble.py` |
 
-## How to add a model
+Ablations are in `configs/experiments/ablations/` (LightGBM feature groups) and
+`configs/experiments/ablations_sequence/` (GRU and Transformer inputs, context length, weight
+averaging, position inputs, time head). The tuning search spaces are in `configs/tuning/`. The
+generative analysis uses `configs/generation/gru_events.yaml` with `rollout.py` and
+`diagnostics.py`.
+
+## Adding a model
 
 1. Copy `src/eventflow/models/_template.py` to `src/eventflow/models/my_model.py`, rename the
    class and change `@register("my_model")`.
-2. Write `fit(train_table, rng)` (it only gets the training sequences) and
-   `predict_proba(table, queries)` (one row of 14 probabilities per `(sequence_id, cutoff)`,
-   using only the first `cutoff` events).
+2. Write `fit(train_table, rng)`, which only receives the training sequences, and
+   `predict_proba(table, queries)`, which returns one row of 14 probabilities per
+   `(sequence_id, cutoff)` and may use only the first `cutoff` events.
 3. Add `configs/experiments/my_model.yaml`:
 
    ```yaml
@@ -93,23 +168,38 @@ All reported experiments run on the MBZUAI HPC; see [docs/hpc.md](docs/hpc.md) (
      params: {}
    ```
 
-4. Run `eventflow cv --config configs/experiments/my_model.yaml`. Nothing else changes: the
-   model is found automatically, and the runner, evaluator and leakage check are shared.
+4. Run `eventflow cv --config configs/experiments/my_model.yaml`. Nothing else needs to change:
+   the model is found automatically, and the runner, evaluator and leakage check are shared.
 
-A new sequence backbone is the same idea: a file with an `nn.Module` marked
+A new sequence backbone works the same way: a file with an `nn.Module` marked
 `@add_backbone("name")` (see `models/gru.py`), then `backbone: name` in the config.
 
-## Layout
+## Repository layout
 
 ```
-configs/            base.yaml, machines/, experiments/, tuning/, ensembles/, generation/
-data/raw/           course CSVs (not committed)
-data/splits/        frozen validation manifest (committed)
-docs/               HPC guide, decision log, third-party code
-results/            experiment log and summary (committed)
-slurm/              job-array scripts for the cluster
-src/eventflow/      data, splits, metrics, runner, evaluate, features, ensemble, rollout, cli
-src/eventflow/models/   one file per model, registry.py, _template.py
-tests/              pytest suite (runs on a slice of data/raw)
+configs/                base.yaml, machines/, experiments/, tuning/, ensembles/, generation/
+data/raw/               course CSVs (not committed)
+data/splits/            frozen validation manifest (committed)
+docs/                   decision log, third-party code, cluster guide
+report/                 report source, tables and figures
+results/                experiment log and result tables (committed)
+scripts/                make_tables.py and make_figures.py for the report
+slurm/                  job-array scripts for running on a SLURM cluster
+src/eventflow/          data, splits, metrics, runner, evaluate, features, ensemble, rollout, cli
+src/eventflow/models/   one file per model, plus registry.py and _template.py
+tests/                  pytest suite (runs on a slice of data/raw)
 ```
 
+## Team
+
+- **Ananthicha Vimalkumar:** data analysis, transition and logistic-regression baselines,
+  n-gram model, GRU and its ablations.
+- **Abhra Dubey:** history features, LightGBM, feature ablations and tuning.
+- **Praveen A. Shukla:** shared runner and evaluator, sequence-model training code, Transformer,
+  final blend, generative analysis.
+
+## Use of AI tools
+
+We used Claude (Anthropic), an AI assistant, for literature search, for writing, restructuring
+and testing parts of the code, for the scripts that build the tables and figures, and for
+editing the report. We take full responsibility for all submitted work.
