@@ -192,11 +192,11 @@ tests/                  pytest suite (runs on a slice of data/raw)
 
 ## Team
 
+- **Praveen A. Shukla:** shared runner and evaluator, sequence-model training code, Transformer,
+  final blend, generative analysis.
 - **Ananthicha Vimalkumar:** data analysis, transition and logistic-regression baselines,
   n-gram model, GRU and its ablations.
 - **Abhra Dubey:** history features, LightGBM, feature ablations and tuning.
-- **Praveen A. Shukla:** shared runner and evaluator, sequence-model training code, Transformer,
-  final blend, generative analysis.
 
 ## Use of AI tools
 
