@@ -1,0 +1,15 @@
+\begin{tabular}{lccccccc}
+\toprule
+Generator & JS$_1$ & JS$_2$ & JS$_3$ & JS$_1$ last 10 & dup. & novel 8-grams & $W_1$ log gap \\
+\midrule
+GRU, sampling $T{=}1$ & 0.001 & 0.005 & 0.051 & 0.003 & 0.000 & 0.460 & 0.032 \\
+GRU, sampling $T{=}0.8$ & 0.006 & 0.017 & 0.061 & 0.010 & 0.000 & 0.311 & 0.036 \\
+GRU, nucleus $p{=}0.9$ & 0.008 & 0.022 & 0.066 & 0.014 & 0.000 & 0.308 & 0.033 \\
+GRU, greedy & 0.139 & 0.344 & 0.482 & 0.292 & 1.000 & 0.004 & 0.212 \\
+Markov chain (order 1) & 0.003 & 0.008 & 0.088 & 0.002 & 0.000 & 0.693 & 0.003 \\
+i.i.d.\ event frequencies & 0.003 & 0.150 & 0.331 & 0.002 & 0.000 & 0.976 & 0.003 \\
+real continuation, shuffled & 0.000 & 0.089 & 0.217 & 0.001 & 0.000 & 0.849 & 0.000 \\
+copied training window & 0.001 & 0.005 & 0.052 & 0.001 & 0.000 & 0.000 & 0.004 \\
+other real continuations & 0.001 & 0.008 & 0.081 & 0.004 & 0.000 & 0.482 & 0.022 \\
+\bottomrule
+\end{tabular}

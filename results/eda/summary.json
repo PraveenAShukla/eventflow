@@ -1,0 +1,39 @@
+{
+  "train_sequences": 6500,
+  "train_events": 1203963,
+  "test_sequences": 900,
+  "classes": 14,
+  "train_length": {
+    "min": 120.0,
+    "p10": 132.0,
+    "median": 185.0,
+    "p90": 237.10000000000036,
+    "max": 250.0
+  },
+  "test_prefix_length": {
+    "min": 90.0,
+    "p10": 103.0,
+    "median": 155.0,
+    "p90": 205.0,
+    "max": 220.0
+  },
+  "gap": {
+    "min": 0.049999999999954525,
+    "p10": 0.30826200000001347,
+    "median": 0.9558900000000037,
+    "p90": 2.335710000000006,
+    "max": 7.500000000000028,
+    "zero_fraction": 0.0,
+    "cv": 0.7613851399583302
+  },
+  "marginal_entropy_nats": 2.2449968043624318,
+  "majority_class_rate": 0.26506711584990567,
+  "mean_self_transition_rate": 0.37994743887702587,
+  "strongest_next_event_fields": [
+    "subsystem",
+    "severity",
+    "coolant_flow",
+    "vibration_reading",
+    "vibration_probe_b"
+  ]
+}

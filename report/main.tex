@@ -1,0 +1,641 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=1.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{newpxtext}
+\usepackage{newpxmath}
+\usepackage[varqu,scaled=0.92]{zi4}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{xspace}
+\usepackage{ragged2e}
+\definecolor{linkblue}{RGB}{28,58,118}
+\usepackage[colorlinks=true,linkcolor=linkblue,citecolor=linkblue,urlcolor=linkblue]{hyperref}
+
+\linespread{1.03}
+\setlength{\emergencystretch}{2em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.42em plus 0.1em minus 0.05em}
+\captionsetup{font=small,labelfont=bf,margin=0.4cm,skip=5pt}
+\setlist{nosep,leftmargin=1.3em,topsep=0.25em}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.7em}{}
+\titlespacing*{\section}{0pt}{1.25em plus 0.3em}{0.45em}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{0.85em plus 0.2em}{0.25em}
+\renewcommand{\arraystretch}{1.08}
+
+\newcommand{\nats}{\,nats\xspace}
+\newcommand{\ev}[1]{\textsc{\MakeLowercase{#1}}}
+
+\begin{document}
+
+%-------------------------------------------------------------------------------------------
+\begin{titlepage}
+\centering
+\vspace*{0.6cm}
+{\small\scshape AI2210 Deep Learning \& Neural Networks\par}
+\vspace{0.15cm}
+{\small\scshape Group Project \,·\, Final Report\par}
+\vspace{1.9cm}
+{\color{linkblue}\rule{\linewidth}{0.9pt}}\par
+\vspace{0.9cm}
+{\fontsize{30}{36}\selectfont\bfseries EventFlow\par}
+\vspace{0.5cm}
+{\Large Next-Event Prediction with Sequence Models\\[0.25em] and Calibrated Ensembles\par}
+\vspace{0.9cm}
+{\color{linkblue}\rule{\linewidth}{0.9pt}}\par
+\vspace{1.3cm}
+{\Large\bfseries Team Paradox\par}
+\vspace{0.5cm}
+{\large Praveen A.\ Shukla \qquad Abhra Dubey \qquad Ananthicha Vimalkumar\par}
+\vspace{1.4cm}
+\begin{minipage}{0.82\linewidth}
+\setlength{\emergencystretch}{0pt}
+\setlength{\parskip}{0pt}
+\centering{\normalsize\bfseries Abstract\par}
+\vspace{0.6em}
+\small\justifying\setlength{\parindent}{0pt}
+We predict the type of the next event in simulated machine event logs. Each event carries a
+timestamp, one of 14 event types, six categorical fields and 16 sensor readings, and predictions
+are scored by multiclass log loss. We compare classical baselines, gradient-boosted trees on about
+300 engineered prefix features, and two deep sequence models, a GRU and a Transformer, that read
+the raw event stream and learn to predict the next event at every position. All models are scored
+on one frozen validation protocol that is grouped by sequence and whose cutoffs mirror the test
+prefixes. Per seed, the sequence models beat gradient boosting by 0.05--0.07\nats. Our final
+model is a log-linear pool of a tuned Transformer (10 seeds), a tuned GRU (5 seeds) and tuned
+LightGBM (3 seeds), with pooling weights fitted on out-of-fold predictions. It reaches 1.3952\nats
+in nested cross-validation and \textbf{1.4230} on the held-out test set (95\% CI 1.340--1.505),
+compared with the course reference scores of 1.81 for the transition table and 1.75 for logistic
+regression. Ablations show that most of the signal lies in the sequence of event types and time
+gaps. Removing the sensors and categorical fields costs the GRU only 0.011\nats, whereas
+restricting it to the last 32 events costs 0.021 and hiding the time gaps costs 0.015. The largest
+remaining error is the end of long \ev{RECOVERY} runs, whose timing is close to memoryless in the
+data. For the generative study, a GRU trained on event types and gaps produces sampled
+continuations whose bigram and trigram statistics are as close to real data as copied training
+windows, while containing as many unseen 8-grams as real held-out sequences. Greedy decoding, in
+contrast, collapses into repeating loops.
+\end{minipage}
+\vfill
+{\small Code and results: \url{https://github.com/PraveenAShukla/eventflow}\par}
+\vspace*{0.3cm}
+\end{titlepage}
+\setcounter{page}{1}
+
+%-------------------------------------------------------------------------------------------
+\section{Introduction}
+
+Each sequence in the EventFlow data is the event log of one simulated machine. Given the first
+90 to 220 events of a sequence, the task is to output a probability distribution over the 14
+possible types of the next event. Predictions are scored by multiclass log loss,
+\[
+  \mathcal{L} \;=\; -\frac{1}{N}\sum_{i=1}^{N}\log p_{i,y_i},
+\]
+the average negative log probability that the model gave to the event that actually occurred. We
+use the natural logarithm, so losses are measured in nats. A uniform guess over 14 classes scores
+$\ln 14\approx2.64$. Because the loss punishes confident mistakes heavily, a good model has to be
+well calibrated as well as accurate.
+
+We treated the task as conditional density estimation and organised the work around three
+questions. Which representation of an event history carries the predictive signal
+(Sections~\ref{sec:data} and~\ref{sec:repr})? Which family of models makes the best use of it
+(Section~\ref{sec:models})? And how can models be tuned and combined without overfitting the
+validation data (Section~\ref{sec:rigor})? Section~\ref{sec:results} reports the results,
+ablations and error analysis, Section~\ref{sec:generation} the generative study, and
+Section~\ref{sec:conclusion} our conclusions.
+
+All experiments ran from a single code base. Every model was trained from scratch on the course
+data, with no external data and no pretrained weights. The numbers in this
+report are taken from the saved run outputs in \texttt{results/}, and the complete experiment log
+is \texttt{results/experiments.csv}.
+
+%-------------------------------------------------------------------------------------------
+\section{Data understanding and validation}
+\label{sec:data}
+
+\subsection{Properties of the data}
+
+The training set contains 6{,}500 sequences with 1{,}203{,}963 events in total. Training
+sequences have 120 to 250 events (median 185), and the 900 test prefixes have 90 to 220 events
+(median 155). To measure how much a column tells us about the next event we use its mutual
+information (MI) with the next event type, in nats, after binning numeric columns into deciles.
+Figure~\ref{fig:data} summarises the properties that shaped our design.
+
+\textbf{Event types are imbalanced and persistent.} \ev{RECOVERY} makes up 26.5\% of all events
+and \ev{CONTROL\_ALERT} only 1.0\%, and the entropy of the marginal distribution is 2.24\nats.
+Types also tend to repeat. 38\% of events have the same type as the event before them, rising
+to 73\% after \ev{RECOVERY} and 57\% after \ev{COOLING\_FAULT}. We therefore expected recency
+and run length to be useful. Runs have an important limit, however. Once a \ev{RECOVERY} run is
+4 to 10 events long, the probability that it ends at the next event stays between 0.18 and 0.21,
+whatever the exact length. The end of a run is close to memoryless, so no model can time it
+precisely from the history. This property returns in the error analysis.
+
+\textbf{The categorical fields fall into two groups.} \texttt{subsystem} and \texttt{severity}
+change from event to event and almost identify the type of the event they belong to (MI 1.27 of
+the 2.24\nats). About the \emph{next} event they carry 0.22 and 0.13\nats, but much of that
+information is already contained in the current event type. \texttt{device\_family} and
+\texttt{firmware\_channel} are constant within a sequence, and together with
+\texttt{shift\_code} and \texttt{operator\_group} they carry less than 0.002\nats about the next
+event.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/data_overview.pdf}
+\caption{Left: event-type frequencies in the training data. Middle: the ten input columns with
+the highest mutual information with the next event type. Right: lengths of training sequences
+and of test prefixes.}
+\label{fig:data}
+\end{figure}
+
+\textbf{Some sensors are informative and others are not.} The two vibration probes, coolant
+flow, the two temperature probes and the efficiency estimate each carry 0.05--0.09\nats about
+the next type. The telemetry channels 1--4, \texttt{ambient\_index} and \texttt{acoustic\_level}
+carry less than 0.006\nats. Every sensor except \texttt{ambient\_index} is missing in 1.2--1.6\%
+of events, at the same rate in training and test.
+
+\textbf{Timing is regular and, on its own, weakly informative.} Gaps between events are never
+zero. Their median is 0.96 and their coefficient of variation 0.76, so events arrive more
+regularly than in a Poisson process. The gap before an event carries only 0.012\nats about the
+next type.
+
+\textbf{Sequences begin with a warm-up phase.} The event mix of the first 25 events differs from
+the rest of the sequence (Jensen--Shannon divergence 0.053 to the overall mix), but after event
+50 it is stationary (divergence at most 0.002 in every later window). Since every test prefix has at least 90 events, all
+test predictions are made in the same stationary regime.
+
+\subsection{Preprocessing}
+
+Events within a sequence are sorted by \texttt{event\_index}. Every statistic that is learned
+from data is fitted on the training sequences of the current fold only. This applies to the
+categorical vocabularies, the sensor means and scales, imputation medians, quantile maps and
+$n$-gram counts. Sensor values are standardised, and a missing value is set to 0 after
+standardisation and flagged by a binary indicator. Time gaps enter as $\log(1+\Delta t)$. A
+categorical value that never occurs in the training fold is mapped to a reserved index.
+
+\subsection{Validation protocol and leakage control}
+
+We split the training data into 5 folds grouped by \texttt{sequence\_id}, so no machine's history
+appears in both training and validation. From each validation sequence we draw 3 cutoffs $c$
+uniformly between 90 and 220 events, the same range as the test prefixes. The model sees events
+$0,\dots,c-1$ and predicts the type of event $c$. Each cutoff has weight $1/3$, so every
+validation sequence counts equally regardless of its length. The folds and cutoffs were written
+once to a frozen manifest of 19{,}500 rows, and every experiment in this report is scored on
+exactly these rows. Because all models predict the same rows, their out-of-fold (OOF)
+predictions can be compared directly and blended without any further split.
+
+Leakage is prevented at three levels. A model's training function receives only the training
+sequences of the fold, so the validation sequences are not even present in the data it is given.
+The queries passed to the prediction function contain no target column. Finally, on every fold
+the shared runner takes 50 validation sequences, scrambles every event and sensor value after
+the cutoff, predicts again, and fails the fold if any probability changes. A model that looked
+past the cutoff would be caught by this check.
+
+To confirm that our pipeline matches the course setup, we scored the two reference models on the
+test set. They reach 1.8071 (transition table) and 1.7549 (logistic regression), in agreement
+with the published 1.81 and 1.75. Apart from this check, the test labels were read only after the
+final model had been frozen.
+
+%-------------------------------------------------------------------------------------------
+\section{Representation design}
+\label{sec:repr}
+
+\subsection{Prefix features for tabular models}
+
+A tabular model makes one prediction per row, so the history before the cutoff has to be
+summarised into a fixed set of columns. We built seven groups of causal features, about 300
+columns in total, each computed only from events before the cutoff:
+\begin{itemize}
+\item \emph{history}: the types and fields of the last 5 events;
+\item \emph{counts}: event-type counts over the last 10 events, the last 50 events and the whole prefix;
+\item \emph{recency}: the number of events since each type last occurred, and exponentially
+  decayed type counts with half-lives of 5 and 25 events;
+\item \emph{timing}: summary statistics of the time gaps;
+\item \emph{sensors}: for each channel, the last value and the mean, standard deviation and
+  slope over the last 10 events;
+\item \emph{quality}: counts of missing values;
+\item \emph{context}: the fields that are constant within a sequence.
+\end{itemize}
+We also add out-of-fold Kneser--Ney 3-gram and 5-gram next-event probabilities. They are computed
+with inner folds, so that no training row uses $n$-gram counts from its own sequence. Each
+training sequence contributes 20 randomly drawn cutoffs.
+
+Because event types persist and runs are long, we expected counts and recency to matter most. The
+ablations at the top of Table~\ref{tab:ablations} confirm this. When one group at a time is
+removed from LightGBM, losing recency costs 0.017\nats and losing counts 0.014, followed by the
+sensors at 0.004. Removing the last-event lags, timing, quality, context or $n$-gram features
+each \emph{improves} the loss slightly, by 0.001 to 0.003, although only for the context fields
+does the 95\% interval exclude zero. Once counts and decayed counts are present, these groups are
+redundant and mainly add variance. A core model built on counts, recency and sensors alone scores
+1.4903, against 1.4906 for the full feature set, so the tuned LightGBM uses only those three
+groups. Restricting the training cutoffs to the test range of 90--220 events did not help either
+(1.4901).
+
+\subsection{Event sequences for neural models}
+
+The sequence models read every event of the prefix instead of a summary. Each event becomes a
+vector made of a learned embedding of its type (32 dimensions, 64 in the tuned GRU), an
+8-dimensional embedding of each categorical field, the standardised sensor values with their missing flags, and the log gap. A
+linear layer projects this vector to the model width. A causal backbone
+(Section~\ref{sec:seqmodels}) then produces a hidden state after each event, and a linear head
+predicts the type of the following event at every position.
+
+This dense training signal is the main structural advantage over the tabular pipeline. One
+training sequence provides about 185 targets instead of 20 sampled cutoffs, and the network
+learns its own summary of the history instead of relying on features that we designed. The
+bottom half of Table~\ref{tab:ablations} tests the parts of this representation, and
+Section~\ref{sec:ablations} discusses the results.
+
+%-------------------------------------------------------------------------------------------
+\section{Models}
+\label{sec:models}
+
+We compare models of increasing complexity: count-based baselines and a linear model, gradient-boosted
+trees, and two deep sequence models. They differ in which parts of the data they can use, and this
+difference explains most of the gaps between them in Section~\ref{sec:results}.
+
+\subsection{Baselines}
+
+The first-order transition table predicts the next type from the previous type alone. Logistic
+regression, the course template, uses the record and measurements of the current event. An
+interpolated, modified Kneser--Ney $n$-gram model~\citep{chen1998empirical} extends the transition
+table to longer type contexts and backs off to shorter contexts when a long one is rare. The
+5-gram reaches 1.636, which is 0.13\nats better than the transition table, so the order of the
+last few event types carries information beyond the previous type. These models are fast and
+easy to interpret, but they ignore the sensors and everything older than a few events.
+
+\subsection{Gradient-boosted trees}
+
+LightGBM~\citep{ke2017lightgbm} fits an ensemble of decision trees by gradient boosting on the
+prefix features of Section~\ref{sec:repr}. Trees handle mixed numeric and categorical inputs,
+missing values and feature interactions with little tuning, which made LightGBM our strongest
+classical model. Its limitation is that it sees the history only through the features we wrote.
+Before tuning it reaches 1.490 per seed, 0.15\nats better than the 5-gram, which shows that the
+sensors and long-range counts carry information that the recent type sequence lacks.
+
+\subsection{Sequence models}
+\label{sec:seqmodels}
+
+The GRU and the Transformer share the event encoder and output head described above and differ
+only in the backbone that passes information between events.
+
+The \emph{GRU}~\citep{cho2014gru} keeps a fixed-size recurrent state and updates it after every
+event. It is fast and data-efficient, but it has to compress the entire history into that one
+state.
+
+The \emph{Transformer}~\citep{vaswani2017attention} lets every position attend directly to all
+earlier events. We use pre-norm blocks~\citep{xiong2020layernorm}: each block applies layer
+normalisation followed by self-attention with a residual connection, and then layer normalisation
+followed by a feed-forward network with a second residual connection. A causal mask lets position
+$t$ attend only to positions up to $t$. Positions are encoded with rotary embeddings
+(RoPE)~\citep{su2024roformer}, which rotate each pair of query and key dimensions by an angle that
+grows with the position. As a result, the attention score between two events depends on how far
+apart they are rather than on where they sit in the sequence. Attention has a cost quadratic in
+the sequence length and a weaker built-in preference for recent events than a recurrent state, but
+with at most 250 events the cost is small.
+
+Both models are trained with the next-event cross-entropy at every position: position $t$
+predicts event $t+1$, and padded positions are masked out. Training uses
+AdamW~\citep{loshchilov2019adamw}, a one-cycle learning-rate
+schedule~\citep{smith2019superconvergence}, gradient clipping and early stopping
+(Section~\ref{sec:rigor}). At prediction time the model receives only the first $c$ events of a
+query, and its output at the last of these events is the prediction.
+
+\subsection{Ensemble}
+
+We combine models by log-linear pooling,
+\[
+  p(y\mid x)\;\propto\;\exp\Big(\textstyle\sum_m w_m\log p_m(y\mid x)+b_y\Big),
+\]
+where $p_m$ is the prediction of member $m$. Each weight is written as $w_m=\exp(r_m)$ so that it
+cannot be negative, and $b$ holds one bias per class. The parameters are fitted with L-BFGS on the
+weighted log loss of the OOF predictions. Before pooling, each member's seeds are averaged in
+probability space~\citep{lakshminarayanan2017deepensembles}. A linear mixture of probabilities can
+only average its members. The log-linear pool can also sharpen or soften them, and with a single
+member and $w\neq1$ it reduces to temperature scaling~\citep{guo2017calibration}, a standard
+calibration method.
+
+%-------------------------------------------------------------------------------------------
+\section{Optimisation and experimental rigour}
+\label{sec:rigor}
+
+\subsection{Overfitting control}
+
+Every model stops early on the log loss of 10\% of its \emph{training} sequences, held out and
+cut at test-like positions. The validation fold is never used for early stopping, and each fold
+is scored once, with the best checkpoint. We also tried an exponential moving average (EMA) of
+the weights. It did not help: it cost the GRU 0.010\nats and changed the Transformer by $-0.002$,
+which is within noise.
+
+\subsection{Hyperparameter tuning}
+
+Hyperparameters were searched with the multivariate TPE sampler of
+Optuna~\citep{akiba2019optuna,bergstra2011tpe} on folds 0 and 1 only, with 60 trials for the GRU,
+50 for the Transformer and 40 for LightGBM. The best trial is the maximum of many noisy scores,
+so its score is optimistic. We therefore re-ran each tuned configuration on all 5 folds with
+fresh seeds and report only those runs.
+
+The three searches agreed on more capacity combined with more regularisation. The tuned
+Transformer has 6 layers instead of 4, 8 attention heads, width 192, dropout 0.22 and batch size
+32, and trains for 20 epochs. The tuned GRU has 3 layers with dropout 0.28--0.37 and weight decay
+0.023. Tuned LightGBM uses a lower learning rate (0.023), fewer leaves (33), stronger L2
+regularisation (4.3) and twice as many training cutoffs per sequence. Per seed, tuning improved
+LightGBM by 0.020, the GRU by 0.008 and the Transformer by 0.012.
+
+The Transformer search also contained a switch for explicit position inputs. The selected
+configuration does not use them, although a single-seed ablation had favoured them
+(Table~\ref{tab:ablations}), so we trusted the multi-fold search over the single run. More
+generally, we required a change to gain at least 0.002 per seed, slightly more than the largest
+seed-to-seed standard deviation, before it could replace a member of the final model.
+
+\subsection{Seeds and fair comparison}
+
+Every model is scored on the same manifest rows. Neural models are run with 5 or 10 seeds and
+LightGBM with 3. The standard deviation of the CV loss across seeds is only 0.0006--0.0018, yet
+averaging the seeds' predictions improves the loss by 0.006--0.017 (Table~\ref{tab:models},
+column ``Seed avg.''). Different seeds make different errors on individual rows even though their
+average loss is almost the same, and averaging cancels part of these errors. Tuning and seed
+averaging partly overlap. For the GRU, tuning gains 0.008 per seed but only 0.002 after averaging
+5 seeds.
+
+Differences between runs are tested with a paired bootstrap that resamples whole validation
+sequences, which respects the dependence between the three cutoffs of one sequence. Ensemble
+scores are \emph{nested}: the pooling weights used to predict fold $k$ are fitted only on the OOF
+rows of the other four folds, so the ensemble is never scored on rows its weights were fitted on.
+
+\subsection{Experiment tracking and reproducibility}
+
+Each run writes its resolved configuration, OOF predictions, per-fold metrics and training curves
+to its own directory, and the command \texttt{eventflow summarize} collects all runs into the
+experiment log. Each fold is saved as soon as it finishes, so an interrupted job resumes from the
+first unfinished fold. A run also stores hashes of the data, the configuration and the code, and
+the runner refuses to resume if any of them has changed. Seeds are set once per run, and each fold
+draws from its own random generator derived from the seed and the fold index. Runs are
+deterministic given the configuration and seed: re-running LightGBM seed 0 after refactoring its
+code reproduced all 19{,}500 OOF probabilities exactly.
+
+%-------------------------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Validation and test log loss in nats (lower is better). CV mean and s.d.\ are taken over
+seeds on the frozen 5-fold manifest. ``Seed avg.''\ scores the average of the seeds' predictions,
+and the test column uses the same seed average refitted on all training sequences. The ensemble's
+CV score is nested.}
+\label{tab:models}
+\input{tables/models.tex}
+\end{table}
+
+\subsection{Model comparison}
+
+Table~\ref{tab:models} gives the main result. Both sequence models beat every model that works on
+engineered features. Per seed, the tuned Transformer scores 1.408 and the tuned GRU 1.421, against
+1.470 for tuned LightGBM. This gap of 0.05--0.06\nats is larger than anything that feature
+engineering bought LightGBM in Table~\ref{tab:ablations}, which supports the dense-loss argument
+of Section~\ref{sec:repr}. The Transformer is ahead of the GRU both per seed and after seed
+averaging (1.3966 against 1.4132 for the tuned versions). Together with the context ablations
+below, this suggests that direct access to distant events helps beyond what a recurrent state
+retains.
+
+The ranking of the models is the same on CV and on the test set. Test losses are 0.02--0.05\nats
+higher than the seed-averaged CV losses for every model, so absolute CV numbers are optimistic,
+but the comparisons between models carried over unchanged.
+
+\subsection{Final ensemble}
+
+The final pool gives weight 0.79 to the tuned Transformer, 0.12 to the tuned GRU and 0.11 to tuned
+LightGBM. Its nested CV loss is 1.3952, against 1.3966 for the 10-seed Transformer alone. Leaving
+out the GRU or LightGBM costs only 0.0003 and 0.0007, and adding the untuned Transformer gives
+1.3953, so we kept the three-member pool. On the test set the pool scores 1.4230 (95\% CI
+1.340--1.505) and beats the Transformer by 0.0007. The gain is small because most of the benefit
+of ensembling is already inside each member, in its seed average.
+
+\begin{table}[t]
+\centering
+\small
+\caption{One-factor ablations. $\Delta$ is the change in CV log loss against the reference
+experiment, averaged over the seeds both runs share, and the interval is a 95\% paired bootstrap
+over validation sequences. A positive $\Delta$ means the removed component helped.}
+\label{tab:ablations}
+\input{tables/ablations.tex}
+\end{table}
+
+\subsection{Ablations of the sequence models}
+\label{sec:ablations}
+
+The bottom of Table~\ref{tab:ablations} removes one input or capability of the GRU at a time,
+with 3 seeds for most runs.
+
+\textbf{History length matters most.} A GRU that sees only the last 32 events loses 0.021\nats,
+and one that sees only the last 8 loses 0.099. These variants are also trained on windows of that
+length, so the change affects training as well as the context at prediction time. Events more
+than 32 steps back therefore still inform the prediction, which agrees with long-window counts
+being the strongest tabular features.
+
+\textbf{Time gaps come next}, at $+0.015$. A single gap says little about the next type
+(0.012\nats, Section~\ref{sec:data}), but the sequence of gaps evidently helps the GRU recognise
+the machine's current regime. LightGBM's gap summaries did not capture this: removing them changed
+its loss by $-0.001$.
+
+\textbf{Sensors are worth $+0.009$}, in line with their mutual information. Removing the
+categorical fields slightly improves the loss ($-0.002$), because \texttt{subsystem} and
+\texttt{severity} are nearly determined by the event type, which the model already sees, and the
+remaining fields carry almost nothing. A GRU on event types and gaps alone loses only 0.011, so
+most of the signal lies in the event stream itself. This also explains why the events-only
+generator of Section~\ref{sec:generation} predicts almost as well as the full model.
+
+Three additions did not help: explicit position inputs ($-0.0001$ for the GRU), weight EMA
+($+0.010$), and an auxiliary loss on the next time gap for the tuned Transformer ($+0.0000$ over
+3 seeds).
+
+\begin{figure}[t]
+\centering
+\includegraphics[height=4.2cm]{figures/loss_breakdown.pdf}\hfill
+\includegraphics[height=4.2cm]{figures/reliability.pdf}
+\caption{Final ensemble, out of fold. Left: mean log loss by true next event and by prefix
+length. Right: reliability diagram of the top class (ECE 0.005).}
+\label{fig:errors}
+\end{figure}
+
+\subsection{Error analysis}
+
+The final ensemble gives its highest probability to the correct type 54.9\% of the time, and it
+is well calibrated. Its expected calibration error (ECE), the average gap between confidence and
+accuracy across confidence bins, is 0.005 (Figure~\ref{fig:errors}, right).
+
+The loss is concentrated on mid-frequency warnings. \ev{MAINTENANCE\_CHECK},
+\ev{VIBRATION\_WARNING} and \ev{TEMP\_WARNING} together account for 39\% of the total loss,
+whereas \ev{RECOVERY}, which makes up 30\% of the targets, accounts for only 9\%. Types rarer than
+5\% cost 2.1--4.2\nats each time they occur. Compared with the 5-gram, the ensemble improves
+every class, with large gains on rare classes that depend on the history: \ev{ROUTINE\_CHECK}
+improves from 4.10 to 3.74, \ev{CONTROL\_ALERT} from 4.57 to 4.16 and \ev{COOLING\_ACTIVATED} from
+2.48 to 2.05.
+
+The dominant failure mode is the end of a long \ev{RECOVERY} run. Of the 25 most confident errors,
+23 predict \ev{RECOVERY} with probability 0.94--0.98 at a point where another event interrupts the
+run. In the same way, 57\% of \ev{ROUTINE\_CHECK} targets and 52.5\% of \ev{LOAD\_INCREASE} targets
+receive \ev{RECOVERY} as the top prediction. Given the flat exit probability found in
+Section~\ref{sec:data}, much of this loss is uncertainty that the data cannot resolve rather than
+a modelling failure. Across prefix lengths the loss is flat from 90 to 180 events (1.39 to 1.43)
+and lower for prefixes longer than 180 events (1.32).
+
+%-------------------------------------------------------------------------------------------
+\section{Generative event-sequence analysis}
+\label{sec:generation}
+
+\subsection{Generation procedure}
+
+Sensor readings and categorical fields do not exist for generated steps, so for this study we
+trained a reduced generator: a GRU on event types and time gaps only, with a second head that
+models the next log gap as a mixture of 8 Gaussians. It is trained on folds 1--4 and reaches
+1.436\nats on fold 0, only 0.006 behind the full GRU on the same fold.
+
+From 200 sequences of the held-out fold 0 we take the first 100 events as the prefix and generate
+20 continuations of 50 events from each, which gives 4{,}000 rollouts per decoding setting. At each
+step we sample the next type from the predicted distribution and its gap from the time head,
+append both to the history, and continue. We compare four decoding settings: ancestral sampling at
+temperature 1.0 and 0.8, nucleus sampling~\citep{holtzman2020curious} with $p=0.9$ (which samples
+only from the smallest set of types whose total probability reaches 0.9), and greedy decoding. As
+reference points we use four simple generators: independent draws from the training frequencies, a
+first-order Markov chain, the real continuation in shuffled order (correct counts in the wrong
+order), and randomly copied training windows (realism through memorisation). A second set of 200
+real held-out continuations shows how much two samples of real data differ from each other.
+
+\subsection{Diagnostics}
+
+We compare generated and real continuations with diagnostics that cover the aspects named in the
+brief:
+\begin{itemize}
+\item \emph{marginal behaviour}: the Jensen--Shannon (JS) divergence between unigram
+  (event-frequency) distributions, JS$_1$;
+\item \emph{sequential structure}: the JS divergence between bigram and trigram frequencies,
+  JS$_2$ and JS$_3$, which depend on the order of events;
+\item \emph{longer-range structure}: JS$_1$ on the last 10 of the 50 steps only, which reveals
+  drift;
+\item \emph{diversity and memorisation}: the share of duplicate rollouts per prefix and the share
+  of generated 8-grams that never occur in the training sequences;
+\item \emph{timing}: the Wasserstein-1 distance $W_1$ between the generated and real log-gap
+  distributions.
+\end{itemize}
+The JS divergence is a symmetric measure of the difference between two distributions. It is 0 for
+identical distributions and at most $\ln2$.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Rollout diagnostics over 4{,}000 continuations of 50 events from 200 held-out prefixes.
+JS$_n$ is the Jensen--Shannon divergence of $n$-gram frequencies to the real continuations (lower
+is more realistic). ``dup.''\ is the share of identical rollouts per prefix, and ``novel 8-grams''
+the share of generated 8-grams absent from the training sequences (0.48 for real held-out
+data).}
+\label{tab:generation}
+\setlength{\tabcolsep}{4pt}
+\input{tables/generation.tex}
+\end{table}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Representative rollouts from three held-out prefixes, sampled at temperature 1. Each row
+shows the first 12 of the 50 generated events. Codes: \texttt{RE} recovery, \texttt{MC}
+maintenance check, \texttt{VW} vibration warning, \texttt{TW} temperature warning, \texttt{PW}
+pressure warning, \texttt{CF} cooling fault, \texttt{CA} cooling activated, \texttt{CR} component
+replaced, \texttt{ES} emergency stop, \texttt{LI} load increase, \texttt{RC} routine check,
+\texttt{SR} sensor reset.}
+\label{tab:examples}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+& Next 12 events \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Prefix 1}, ending in \texttt{MC VW VW MC RC VW}} \\
+Real     & \texttt{MC CR LI CR RE RE RE RE RE RE RE RE} \\
+Sample 1 & \texttt{VW PW VW MC TW ES MC PW MC RE CR CR} \\
+Sample 2 & \texttt{SR TW ES VW MC RE PW VW MC CR RE RE} \\
+Sample 3 & \texttt{MC MC PW TW VW VW TW CR RE RE RE RE} \\
+\addlinespace
+\multicolumn{2}{@{}l}{\emph{Prefix 2}, ending in \texttt{CF MC CF CF CF CF}} \\
+Real     & \texttt{ES CF MC VW CR MC CF CF CF CF CF CF} \\
+Sample 1 & \texttt{MC CF CF MC VW CF CF CF CF CF CF CF} \\
+Sample 2 & \texttt{MC CF CF CF CF MC CF CF CF CF CF CF} \\
+Sample 3 & \texttt{MC CF CF CF ES CF MC CF CF CF CF CF} \\
+\addlinespace
+\multicolumn{2}{@{}l}{\emph{Prefix 3}, ending in \texttt{MC ES MC MC CR CR}} \\
+Real     & \texttt{RE CA ES ES TW MC CR RE RE CR RE RE} \\
+Sample 1 & \texttt{TW SR CA CR CR RE RE RE RE LI CR RE} \\
+Sample 2 & \texttt{RE RE RE ES RE RE RE RE RE RE RE RE} \\
+Sample 3 & \texttt{RE RE RE RE CR RE CR RE RE RE RE RE} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Findings}
+
+Table~\ref{tab:generation} separates three levels of realism.
+
+\textbf{Marginal realism is easy to achieve.} Every generator except greedy decoding matches the
+event frequencies (JS$_1\le0.008$), including the shuffled real continuation. Marginal statistics
+alone therefore cannot judge a generator.
+
+\textbf{Local ordering separates the generators.} Shuffling the real continuation raises the bigram
+divergence to 0.089, and independent sampling raises it to 0.150, whereas the GRU sampled at
+$T=1$ reaches 0.005. Its trigram divergence of 0.051 is better than the Markov chain's 0.088 and
+level with copied training windows (0.052).
+
+\textbf{Longer-range structure holds over the horizon.} The unigram divergence over the last 10
+steps (0.003) is close to that over the first 10 (0.002), so rollouts do not drift away from
+realistic behaviour within 50 steps.
+
+\textbf{The GRU is not memorising.} 46\% of its 8-grams never occur in training, close to the 48\%
+for real held-out continuations and far from the 0\% of copied windows, and no two of the 20
+rollouts from one prefix are identical. Its inter-event times are slightly off, with $W_1=0.032$
+against 0.022 between the two real sets.
+
+\textbf{Decoding choices matter.} Lower temperature and nucleus sampling cut novelty to 31\% and
+worsen every divergence, most likely because they over-produce the dominant runs. Greedy decoding
+collapses each prefix into a single deterministic loop: all 20 rollouts are identical and the
+bigram divergence is 0.344.
+
+The examples in Table~\ref{tab:examples} show the same picture. The samples reproduce the run
+structure of the real data, such as the \ev{COOLING\_FAULT} streaks broken by maintenance checks
+after prefix 2, without copying the real continuation. They also hint at the weakness found in the
+error analysis: after prefix 3, two of the three samples settle into long \ev{RECOVERY} runs,
+while the real continuation changes type more often.
+
+%-------------------------------------------------------------------------------------------
+\section{Conclusions and limitations}
+\label{sec:conclusion}
+
+Sequence models trained on every position of the raw event stream are the right tool for this
+task. Engineered features are essential for a tree model, which cannot read the stream itself,
+whereas the networks learn their own summary of the history and outperform it. Beyond that, the
+gains came from careful optimisation rather than new architectures: tuning, seed averaging and a
+small calibrated pool took the Transformer from 1.420 to 1.395 in CV. The remaining loss is
+dominated by the end of event runs, which the data make close to unpredictable.
+
+The work has four main limitations. First, validation is 0.02--0.05\nats optimistic relative to
+the test set for every model, so absolute CV numbers should not be read as test numbers, even
+though the ranking transferred exactly. Second, the data are simulated, so conclusions about which
+inputs matter, such as the redundancy of the categorical fields, may not hold for real machines.
+Third, the context-length ablations change the training windows as well as the context available
+at prediction time. Fourth, the generator ignores sensors and categorical fields, so its rollouts
+test only the dynamics of event types and gaps.
+
+\subsection*{Use of AI tools}
+
+We used Claude (Anthropic), an AI assistant, for literature search, for writing, restructuring and
+testing parts of the code base, for the scripts that build the tables and figures, and for editing
+the text of this report. We take full responsibility for all submitted work.
+
+\bibliographystyle{plainnat}
+\small
+\bibliography{refs}
+\end{document}
