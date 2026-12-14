@@ -1,0 +1,21 @@
+# TabM (BatchEnsemble MLP, k = 32) on the same prefix features as lgbm.yaml. GPU.
+base: ../base.yaml
+name: tabm
+model:
+  type: tabm
+  params:
+    train_cutoffs_per_sequence: 20
+    train_min_prefix: 10
+    ngram_orders: [3, 5]
+    features:
+      groups: [history, counts, recency, timing, sensors, quality, context]
+    k: 32
+    n_blocks: 3
+    d_block: 512
+    dropout: 0.1
+    embedding_dim: 8
+    learning_rate: 0.002
+    weight_decay: 0.0003
+    batch_size: 512
+    epochs: 100
+    patience: 10
