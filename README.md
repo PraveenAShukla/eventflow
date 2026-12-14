@@ -141,6 +141,8 @@ What happens during a run (`src/eventflow/runner.py`):
 | `logreg` | Logistic regression on the last event (course reference) | `models/logreg.py` |
 | `ngram_kn5` | Interpolated modified Kneser-Ney 5-gram | `models/ngram.py` |
 | `lgbm`, `lgbm_core`, `lgbm_tuned` | LightGBM on about 300 history features and out-of-fold n-gram probabilities | `models/lgbm.py`, `features.py` |
+| `catboost` | CatBoost on the same features as `lgbm` (comparison only, not in the blend) | `models/catboost_model.py` |
+| `tabm` | TabM, an ensemble of small MLPs with shared weights, on the same features (comparison only, not in the blend) | `models/tabm.py` |
 | `gru`, `gru_tuned` | GRU over the raw event sequence (event types, fields, sensors, time gaps) | `models/gru.py`, `models/sequence_*.py` |
 | `transformer`, `transformer_tuned` | Causal pre-norm Transformer with rotary positions, same inputs | `models/transformer.py`, `models/sequence_*.py` |
 | `ensembles/final.yaml` | Log-linear blend of the three tuned models, scored with nested CV | `ensemble.py` |
