@@ -1,0 +1,17 @@
+# CatBoost on the same prefix features and out-of-fold n-gram probabilities as lgbm.yaml.
+base: ../base.yaml
+name: catboost
+model:
+  type: catboost
+  params:
+    train_cutoffs_per_sequence: 20
+    train_min_prefix: 10
+    ngram_orders: [3, 5]
+    features:
+      groups: [history, counts, recency, timing, sensors, quality, context]
+    iterations: 5000
+    early_stopping_rounds: 100
+    params:
+      learning_rate: 0.05
+      depth: 8
+      l2_leaf_reg: 3.0

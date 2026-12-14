@@ -63,19 +63,27 @@ class LightGBMModel(NextEventModel):
         val_ids = rng.choice(seqs, size=max(1, int(self.valid_fraction * len(seqs))), replace=False)
         is_val = rows["sequence_id"].isin(val_ids).to_numpy()
 
-        params = {**DEFAULT_PARAMS, **self.params, "num_class": t.n_classes,
-                  "seed": int(rng.integers(2**31 - 1)), "num_threads": slurm_cpus()}
-        train_set = lgb.Dataset(X[~is_val], y[~is_val], weight=w[~is_val],
-                                categorical_feature=self.cat_cols)
-        val_set = lgb.Dataset(X[is_val], y[is_val], weight=w[is_val], reference=train_set)
-        self.booster = lgb.train(params, train_set, num_boost_round=self.n_rounds,
-                                 valid_sets=[val_set],
-                                 callbacks=[lgb.early_stopping(self.patience, verbose=False)])
+        seed = int(rng.integers(2**31 - 1))
+        self.train_model(X[~is_val], y[~is_val], w[~is_val], X[is_val], y[is_val], w[is_val],
+                         t.n_classes, seed)
         return self
 
     def predict_proba(self, table, queries):
         ngram = [m.predict_proba(table, queries) for m in self.ngram_models]
-        X = self.make_X(table, queries, ngram)
+        return self.predict_X(self.make_X(table, queries, ngram))
+
+    # catboost and tabm use the same rows and features, they only replace these two
+
+    def train_model(self, X, y, w, X_val, y_val, w_val, n_classes, seed):
+        params = {**DEFAULT_PARAMS, **self.params, "num_class": n_classes,
+                  "seed": seed, "num_threads": slurm_cpus()}
+        train_set = lgb.Dataset(X, y, weight=w, categorical_feature=self.cat_cols)
+        val_set = lgb.Dataset(X_val, y_val, weight=w_val, reference=train_set)
+        self.booster = lgb.train(params, train_set, num_boost_round=self.n_rounds,
+                                 valid_sets=[val_set],
+                                 callbacks=[lgb.early_stopping(self.patience, verbose=False)])
+
+    def predict_X(self, X):
         return self.booster.predict(X, num_iteration=self.booster.best_iteration)
 
     def out_of_fold_ngram(self, t, rows, rng):
